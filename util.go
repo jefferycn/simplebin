@@ -14,9 +14,11 @@ import (
 )
 
 const (
-	maxUploadSize = 100 << 20 // 上传上限 100MB（与 v1 一致）
-	maxInlineText = 64 << 10  // 文本小于 64KB 直接存 DB，否则存 blob 文件
-	sessionDays   = 30        // 会话有效期 30 天
+	maxUploadSize       = 100 << 20 // 上传上限 100MB（与 v1 一致）
+	uploadChunkSize     = 8 << 20   // 大文件分片大小，绕开反代的请求体上限
+	maxChunkRequestSize = uploadChunkSize + (1 << 20)
+	maxInlineText       = 64 << 10 // 文本小于 64KB 直接存 DB，否则存 blob 文件
+	sessionDays         = 30       // 会话有效期 30 天
 )
 
 // nowStr 返回 UTC 的 RFC3339Nano 时间字符串；同一精度下可直接按字符串排序。

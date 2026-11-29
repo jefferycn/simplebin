@@ -32,6 +32,9 @@ func main() {
 	defer store.Close()
 
 	app := &App{store: store, limiter: newLoginLimiter(), secureCookies: secureCookies}
+	if n := app.cleanupStaleUploads(); n > 0 {
+		log.Printf("分片上传：清理了 %d 个过期未完成上传", n)
+	}
 	if n := app.deduplicateExisting(); n > 0 {
 		log.Printf("去重：合并了 %d 张重复卡片", n)
 	}
@@ -137,6 +140,8 @@ func (a *App) routes() *http.ServeMux {
 
 	mux.HandleFunc("GET /api/v1/items", a.requireAPI(a.listItemsHandler))
 	mux.HandleFunc("POST /api/v1/items", a.requireAPI(a.createItemHandler))
+	mux.HandleFunc("POST /api/v1/uploads/chunk", a.requireAPI(a.uploadChunkHandler))
+	mux.HandleFunc("POST /api/v1/uploads/complete", a.requireAPI(a.completeUploadHandler))
 	mux.HandleFunc("GET /api/v1/items/latest", a.requireAPI(a.latestItemHandler))
 	mux.HandleFunc("GET /api/v1/items/{id}", a.requireAPI(a.getItemHandler))
 	mux.HandleFunc("PUT /api/v1/items/{id}", a.requireAPI(a.updateItemHandler))

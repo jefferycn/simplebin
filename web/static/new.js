@@ -33,11 +33,45 @@ document.getElementById('pasteText').addEventListener('paste', e => {
 });
 
 // 上传文件（拖拽、选择、粘贴图片共用）
+// 大于 8MB 的文件分片上传：单个请求只有 8MB 多一点，不会被反代的请求体上限拦下。
+const CHUNK_SIZE = 8 * 1024 * 1024;
+
+function randomUploadID() {
+  const a = new Uint8Array(16);
+  crypto.getRandomValues(a);
+  return Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function uploadFileChunked(file) {
+  const total = Math.ceil(file.size / CHUNK_SIZE);
+  const uploadID = randomUploadID();
+  const filename = file.name || 'file';
+  for (let i = 0; i < total; i++) {
+    const fd = new FormData();
+    fd.append('upload_id', uploadID);
+    fd.append('index', String(i));
+    fd.append('total', String(total));
+    fd.append('total_size', String(file.size));
+    fd.append('filename', filename);
+    fd.append('file', file.slice(i * CHUNK_SIZE, Math.min(file.size, (i + 1) * CHUNK_SIZE)), filename);
+    await apiUpload('/api/v1/uploads/chunk', fd);
+    toast('上传中 ' + Math.round(((i + 1) / total) * 100) + '%');
+  }
+  await api('/api/v1/uploads/complete', {
+    method: 'POST',
+    body: JSON.stringify({ upload_id: uploadID, filename, total_size: file.size, total_chunks: total }),
+  });
+}
+
 async function uploadFile(file) {
-  const fd = new FormData();
-  fd.append('file', file, file.name || 'pasted-image.png');
   try {
-    await apiUpload('/api/v1/items', fd);
+    if (file.size > CHUNK_SIZE) {
+      await uploadFileChunked(file);
+    } else {
+      const fd = new FormData();
+      fd.append('file', file, file.name || 'pasted-image.png');
+      await apiUpload('/api/v1/items', fd);
+    }
     toast('已上传 ' + (file.name || '图片'));
   } catch (e) { toast(e.message); }
 }

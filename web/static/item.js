@@ -4,6 +4,10 @@ const id = location.pathname.split('/').pop();
 const wantEdit = new URLSearchParams(location.search).get('edit') === '1';
 let item = null;
 
+function isSTLFile(it) {
+  return it.type === 'file' && /\.stl$/i.test(it.filename || '');
+}
+
 initTopbar();
 loadItem();
 
@@ -34,6 +38,9 @@ async function loadItem() {
       '<button class="btn" id="cancelEdit">取消</button></p></div>';
   } else if (item.type === 'image') {
     html += '<p><img class="detail-img" id="detailImg" src="/api/v1/items/' + item.id + '/blob" alt="' + esc(item.title) + '"></p>';
+  } else if (isSTLFile(item)) {
+    html += '<div class="stl-wrap"><canvas class="stl-canvas" id="stlCanvas" aria-label="STL 预览"></canvas>' +
+      '<p class="muted stl-hint">拖动旋转，双指缩放</p></div>';
   } else if (item.snippet) {
     // 文本文件：文件名已是标题，不再重复显示；预览区先占位，取回文件头再填上
     html += '<pre class="detail-text" id="filePreview">加载预览中…</pre>';
@@ -70,6 +77,11 @@ async function loadItem() {
 
   const img = el.querySelector('#detailImg');
   if (img) img.addEventListener('click', () => window.SimpleBinViewer && window.SimpleBinViewer.openById(item.id));
+
+  const stlCanvas = el.querySelector('#stlCanvas');
+  if (stlCanvas && window.SimpleBinSTL) {
+    window.SimpleBinSTL.mount(stlCanvas, '/api/v1/items/' + item.id + '/blob');
+  }
 
   // 文本文件预览：只取文件头 16KB（Range 请求，不用下载整个文件），
   // 比卡片上 200 字的摘要多得多；文件更大时注明只显示了前 16KB。

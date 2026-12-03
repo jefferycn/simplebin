@@ -49,6 +49,8 @@ type publicPageData struct {
 	Body      string // 文本/链接全文
 	URL       string // 链接地址（type=link 时）
 	ImgSrc    string // 图片地址（type=image 时）
+	IsSTL     bool   // 文件是 STL 时公开页显示 3D 预览
+	StlSrc    string // STL 文件地址（IsSTL 时）
 	FileName  string // 文件名（type=file 时）
 	FileSize  int64
 	Download  string // 文件下载地址
@@ -80,6 +82,10 @@ func publicData(it *Item, body, imgSrc, download, expiresAt string, isFast bool)
 	}
 	if it.Type == "image" {
 		d.ImgSrc = imgSrc
+	}
+	if it.Type == "file" && strings.HasSuffix(strings.ToLower(it.Filename), ".stl") {
+		d.IsSTL = true
+		d.StlSrc = imgSrc
 	}
 	return d
 }

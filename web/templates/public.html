@@ -29,9 +29,11 @@
   <p><a class="btn" href="{{.Download}}">下载原图</a></p>
   {{else}}
   <p class="file-info">📎 {{.FileName}} · <span data-size="{{.FileSize}}"></span></p>
+  {{if .IsSTL}}<div class="stl-wrap"><canvas class="stl-canvas" data-stl-src="{{.StlSrc}}" aria-label="STL 预览"></canvas><p class="muted stl-hint">拖动旋转，双指缩放</p></div>{{end}}
   <p><a class="btn primary big" href="{{.Download}}">下载文件</a></p>
   {{end}}
 </main>
+<script src="/static/stl-viewer.js"></script>
 <script src="/static/fast.js"></script>
 </body>
 </html>

@@ -356,7 +356,7 @@ func (a *App) bulkDeleteHandler(w http.ResponseWriter, r *http.Request, u *User)
 }
 
 // blobHandler 下载条目文件：图片默认 inline（查看器与 <img> 直接用），
-// ?download=1 时强制 attachment。
+// ?download=1 时强制 attachment；Apple 描述文件例外，见 serveBlob。
 func (a *App) blobHandler(w http.ResponseWriter, r *http.Request, u *User) {
 	it, err := a.ownItem(r, u)
 	if err != nil {
@@ -382,7 +382,12 @@ func (a *App) serveBlob(w http.ResponseWriter, r *http.Request, it *Item) {
 		writeErr(w, http.StatusInternalServerError, "读取文件失败")
 		return
 	}
-	if r.URL.Query().Get("download") == "1" {
+	if strings.HasSuffix(strings.ToLower(it.Filename), ".mobileconfig") {
+		// iOS 靠这个 MIME 把响应交给描述文件安装器。attachment 的语义是
+		// 当普通文件保存，会绕开按类型处理，所以下载按钮也必须保持 inline。
+		w.Header().Set("Content-Type", "application/x-apple-aspen-config")
+		w.Header().Set("Content-Disposition", "inline; filename="+strconv.Quote(it.Filename))
+	} else if r.URL.Query().Get("download") == "1" {
 		w.Header().Set("Content-Disposition", "attachment; filename="+strconv.Quote(it.Filename))
 	}
 	// ServeContent 支持 Range 请求，不会把整个文件读进内存

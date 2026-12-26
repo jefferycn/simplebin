@@ -85,13 +85,25 @@ label { display: block; margin: 12px 0 4px; font-size: 14px; color: var(--muted)
 .field { margin-bottom: 12px; }
 .err { color: var(--danger); font-size: 14px; min-height: 20px; }
 
-/* 首页：最新卡片点按复制 */
-.latest-card { background: var(--glass); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+/* 首页：最新卡片点按复制，左滑露出删除 */
+.swipe-wrap { position: relative; margin-bottom: 16px; --swipe-x: 0px;
+  transition: height .22s ease, margin .22s ease, opacity .22s ease; }
+.swipe-wrap.deleting { height: 0 !important; margin-bottom: 0; opacity: 0; overflow: hidden; }
+.swipe-delete { position: absolute; top: 0; right: 0; bottom: 0; width: 88px; border: none;
+  border-radius: var(--radius); background: var(--danger); color: #fff; font-size: 16px;
+  cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .15s ease; }
+.swipe-wrap.revealed .swipe-delete, .swipe-wrap:focus-within .swipe-delete {
+  opacity: 1; pointer-events: auto; }
+.swipe-delete:disabled { opacity: .55; }
+.latest-card { position: relative; background: var(--glass); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
   border: 1px solid rgba(255,255,255,.6); border-radius: var(--radius); box-shadow: var(--shadow);
-  padding: 16px; margin-bottom: 16px; }
-.latest-card.clickable { cursor: pointer; touch-action: manipulation; transition: transform .1s ease, opacity .1s ease; }
-.latest-card.clickable:active { transform: scale(.98); opacity: .85; }
-.latest-card .thumb { max-width: 100%; max-height: 240px; border-radius: 14px; display: block; margin-top: 8px; }
+  padding: 16px; transform: translateX(var(--swipe-x)); }
+.swipe-wrap:focus-within:not(.dragging) .latest-card { transform: translateX(-88px); }
+.latest-card.clickable { cursor: pointer; touch-action: pan-y;
+  transition: transform .22s cubic-bezier(.32,.72,0,1), opacity .1s ease; }
+.swipe-wrap.dragging .latest-card { transition: none; }
+.latest-card.clickable:active { opacity: .85; }
+.latest-card .thumb { max-width: 100%; max-height: 240px; border-radius: 14px; display: block; margin-top: 8px; -webkit-user-drag: none; }
 .latest-card .snippet { white-space: pre-wrap; word-break: break-all; margin: 8px 0 0; color: var(--fg); }
 /* 首页：右下角悬浮粘贴按钮（bin 图标，点按粘贴剪贴板） */
 .home { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }

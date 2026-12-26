@@ -1,7 +1,7 @@
 // 首页：最新条目无限滚动 + 粘贴按钮。
 // 点卡片标题行（类型图标 + 时间）进详情页；点其他处复制
 // （文本/链接复制全文，图片/文件复制下载链接），
-// 点图片缩略图打开查看器；下载在历史页 ⋯ 菜单里。
+// 点图片缩略图打开查看器；左滑卡片露出删除按钮。
 // 手动输入文本与文件上传已移到 /new（new.js）。
 
 let recentItems = [];
@@ -13,7 +13,8 @@ initTopbar();
 // 加载动画与结束标记用 .show 类控制显示，不要用 hidden 属性——
 // .loadmore 的 display:flex 会盖掉 hidden。
 const RECENT_PER_PAGE = 10;
-let recentPage = 1, recentTotal = -1, recentLoading = false, recentDone = false;
+// 用 offset 而不是页码：首页左滑删掉一条后，下一页起点跟着少一条，不会跳过条目。
+let recentOffset = 0, recentTotal = -1, recentLoading = false, recentDone = false;
 // 世代号：粘贴保存刷新时 +1，飞行中的旧请求回包后发现世代变了就作废，
 // 避免旧的一页追加到已清空的列表里；recentNeedsRefresh 保证刷新不丢。
 let recentGen = 0, recentNeedsRefresh = false;
@@ -22,16 +23,17 @@ async function loadRecent() {
   if (recentLoading || recentDone) return;
   recentLoading = true;
   const gen = recentGen;
+  const offset = recentOffset;
   const list = document.getElementById('recentList');
   const spin = document.getElementById('recentSpin');
   spin.classList.add('show');
   let data;
   try {
-    data = await api('/api/v1/items?page=' + recentPage + '&per_page=' + RECENT_PER_PAGE + '&sort=newest');
+    data = await api('/api/v1/items?offset=' + offset + '&per_page=' + RECENT_PER_PAGE + '&sort=newest');
   } catch (e) {
     spin.classList.remove('show');
     recentLoading = false;
-    if (recentPage === 1) list.innerHTML = '<p class="muted">加载失败：' + esc(e.message) + '</p>';
+    if (offset === 0) list.innerHTML = '<p class="muted">加载失败：' + esc(e.message) + '</p>';
     else toast(e.message);
     if (recentNeedsRefresh) { recentNeedsRefresh = false; loadRecent(); }
     return;
@@ -44,18 +46,21 @@ async function loadRecent() {
   }
   recentTotal = data.total;
   const items = data.items || [];
-  recentItems.push(...items);
-  if (recentPage === 1 && items.length === 0) {
+  recentOffset = offset + items.length;
+  // 滚动期间别处新增条目会让 offset 窗口重叠，去重避免同一张卡出现两次。
+  const known = new Set(recentItems.map(i => i.id));
+  const fresh = items.filter(it => !known.has(it.id));
+  recentItems.push(...fresh);
+  if (offset === 0 && items.length === 0) {
     list.innerHTML = '<p class="muted">还没有任何条目，点右下角的按钮粘贴第一条吧。</p>';
   } else {
-    if (recentPage === 1) list.innerHTML = '';
-    list.insertAdjacentHTML('beforeend', items.map(cardHTML).join(''));
-    bindNewCards(items);
+    if (offset === 0) list.innerHTML = '';
+    list.insertAdjacentHTML('beforeend', fresh.map(cardHTML).join(''));
+    bindNewCards(fresh);
   }
-  recentPage++;
   spin.classList.remove('show');
   recentLoading = false;
-  if ((recentPage - 1) * RECENT_PER_PAGE >= recentTotal) {
+  if (items.length < RECENT_PER_PAGE || recentOffset >= recentTotal) {
     recentDone = true;
     if (recentTotal > 0) document.getElementById('recentEnd').classList.add('show');
   }
@@ -69,10 +74,12 @@ function bindNewCards(items) {
       api('/api/v1/items/' + it.id).then(full => { it.body = full.body; }).catch(() => {});
     }
   });
-  document.getElementById('recentList').querySelectorAll('.latest-card:not([data-bound])').forEach(card => {
-    card.dataset.bound = '1';
-    const it = recentItems.find(i => i.id === card.dataset.id);
-    card.addEventListener('click', e => onCardClick(e, it));
+  document.getElementById('recentList').querySelectorAll('.swipe-wrap:not([data-bound])').forEach(wrap => {
+    wrap.dataset.bound = '1';
+    const card = wrap.querySelector('.latest-card');
+    const it = recentItems.find(i => i.id === wrap.dataset.id);
+    card.addEventListener('click', e => onCardClick(e, it, wrap));
+    bindSwipeDelete(wrap, card, it);
   });
 }
 
@@ -84,8 +91,9 @@ loadRecent();
 // 粘贴保存后刷新：回到第一页重新拉
 function refreshRecent() {
   recentGen++;
-  recentPage = 1;
+  recentOffset = 0;
   recentTotal = -1;
+  openSwipeWrap = null;
   recentDone = false;
   recentItems = [];
   document.getElementById('recentEnd').classList.remove('show');
@@ -110,13 +118,23 @@ function cardHTML(it) {
     if (it.snippet) html += '<p class="snippet">' + esc(it.snippet) + '</p>';
     html += '<p class="snippet">' + esc(it.filename) + ' · ' + fmtSize(it.size) + '</p>';
   }
-  return '<div class="latest-card clickable" data-id="' + it.id + '">' + html + '</div>';
+  return '<div class="swipe-wrap" data-id="' + it.id + '">' +
+    '<button class="swipe-delete" type="button" aria-label="删除这条">删除</button>' +
+    '<div class="latest-card clickable" data-id="' + it.id + '">' + html + '</div></div>';
 }
 
 // 点卡片：点标题行进详情页，点其他处复制
 // （文本/链接复制全文，图片/文件复制下载链接）；
-// 图片点缩略图才打开查看器（下载改走历史页 ⋯ 菜单）。
-async function onCardClick(e, it) {
+// 图片点缩略图才打开查看器。左滑露删除时点卡片只收回，不触发原动作。
+async function onCardClick(e, it, wrap) {
+  if (wrap.dataset.suppressClick) {
+    delete wrap.dataset.suppressClick;
+    return;
+  }
+  if (wrap.classList.contains('open')) {
+    closeSwipe(wrap);
+    return;
+  }
   try {
     if (e.target.closest('.card-title')) {
       location.href = '/item/' + it.id;
@@ -128,6 +146,111 @@ async function onCardClick(e, it) {
     }
     await copyItem(it); // 超长文本 body 不在列表里时现取全文
   } catch (err) { toast(err.message); }
+}
+
+// ---------- 左滑删除 ----------
+// iOS 列表的习惯手势：左滑露出红色删除按钮，再点删除；不全滑直接删，
+// 避免误触。同一时间只开一张；竖向滑动仍是正常滚动。
+const SWIPE_DELETE_WIDTH = 88;
+let openSwipeWrap = null;
+
+function setSwipeX(wrap, x) {
+  wrap.style.setProperty('--swipe-x', x + 'px');
+  wrap.classList.toggle('revealed', x < 0);
+}
+
+function closeSwipe(wrap) {
+  if (!wrap) return;
+  wrap.classList.remove('open');
+  setSwipeX(wrap, 0);
+  if (openSwipeWrap === wrap) openSwipeWrap = null;
+}
+
+function openSwipe(wrap) {
+  if (openSwipeWrap && openSwipeWrap !== wrap) closeSwipe(openSwipeWrap);
+  wrap.classList.add('open');
+  setSwipeX(wrap, -SWIPE_DELETE_WIDTH);
+  openSwipeWrap = wrap;
+}
+
+function bindSwipeDelete(wrap, card, it) {
+  const delBtn = wrap.querySelector('.swipe-delete');
+  delBtn.addEventListener('click', async e => {
+    e.stopPropagation();
+    if (recentLoading) { toast('加载中，稍后再删'); return; }
+    delBtn.disabled = true;
+    try {
+      await deleteItem(it.id);
+    } catch (err) {
+      delBtn.disabled = false;
+      toast(err.message);
+      return;
+    }
+    recentItems = recentItems.filter(i => i.id !== it.id);
+    recentOffset = Math.max(0, recentOffset - 1);
+    if (recentTotal > 0) recentTotal--;
+    if (openSwipeWrap === wrap) openSwipeWrap = null;
+    wrap.style.height = wrap.offsetHeight + 'px';
+    requestAnimationFrame(() => wrap.classList.add('deleting'));
+    setTimeout(() => {
+      wrap.remove();
+      if (!recentItems.length && recentTotal === 0) {
+        document.getElementById('recentList').innerHTML =
+          '<p class="muted">还没有任何条目，点右下角的按钮粘贴第一条吧。</p>';
+        document.getElementById('recentEnd').classList.remove('show');
+        recentDone = true;
+      } else if (!recentItems.length) {
+        // 已加载的删完了但后面还有：接着拉下一批，不要误报为空。
+        document.getElementById('recentList').innerHTML = '';
+        recentDone = false;
+        loadRecent();
+      }
+    }, 230);
+  });
+
+  let pointerId = null, startX = 0, startY = 0, baseX = 0, axis = '', lastX = 0, lastT = 0, velocity = 0;
+  card.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (openSwipeWrap && openSwipeWrap !== wrap) closeSwipe(openSwipeWrap);
+    pointerId = e.pointerId;
+    startX = lastX = e.clientX;
+    startY = e.clientY;
+    lastT = performance.now();
+    velocity = 0;
+    axis = '';
+    baseX = wrap.classList.contains('open') ? -SWIPE_DELETE_WIDTH : 0;
+  });
+  card.addEventListener('pointermove', e => {
+    if (e.pointerId !== pointerId) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (!axis && Math.hypot(dx, dy) > 8) axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    if (axis !== 'x') return;
+    e.preventDefault();
+    try { card.setPointerCapture(e.pointerId); } catch { /* Safari 旧版可能不支持 */ }
+    const now = performance.now();
+    if (now > lastT) velocity = (e.clientX - lastX) / (now - lastT);
+    lastX = e.clientX;
+    lastT = now;
+    let x = baseX + dx;
+    if (x < -SWIPE_DELETE_WIDTH) x = -SWIPE_DELETE_WIDTH + (x + SWIPE_DELETE_WIDTH) * 0.25;
+    x = Math.max(-104, Math.min(0, x));
+    wrap.classList.add('dragging');
+    setSwipeX(wrap, x);
+  });
+  const endSwipe = e => {
+    if (e.pointerId !== pointerId) return;
+    pointerId = null;
+    wrap.classList.remove('dragging');
+    if (axis !== 'x') return;
+    wrap.dataset.suppressClick = '1';
+    setTimeout(() => { delete wrap.dataset.suppressClick; }, 350);
+    const x = parseFloat(wrap.style.getPropertyValue('--swipe-x')) || 0;
+    if (x < -SWIPE_DELETE_WIDTH / 2 || (velocity < -0.45 && x < -20)) openSwipe(wrap);
+    else closeSwipe(wrap);
+  };
+  card.addEventListener('pointerup', endSwipe);
+  card.addEventListener('pointercancel', endSwipe);
 }
 
 // 保存文本（防重复提交：一次只跑一个保存）

@@ -324,11 +324,13 @@ func (s *Store) GetLatestItem(ownerID int64) (*Item, error) {
 
 // ListFilter 是历史列表的查询条件。
 type ListFilter struct {
-	Type    string // 全部 / text / link / image / file
-	Query   string // 关键词，查 title + snippet + 文本 body
-	Sort    string // newest / oldest / size / type
-	Page    int
-	PerPage int
+	Type      string // 全部 / text / link / image / file
+	Query     string // 关键词，查 title + snippet + 文本 body
+	Sort      string // newest / oldest / size / type
+	Page      int
+	PerPage   int
+	Offset    int  // 首页无限滚动用：已加载条数就是下一页起点
+	UseOffset bool // true 时忽略 Page，直接用 Offset
 }
 
 func likeEscape(q string) string {
@@ -370,6 +372,12 @@ func (s *Store) ListItems(ownerID int64, f ListFilter) ([]*Item, int, error) {
 		f.Page = 1
 	}
 	offset := (f.Page - 1) * f.PerPage
+	if f.UseOffset {
+		offset = f.Offset
+		if offset < 0 {
+			offset = 0
+		}
+	}
 	query := `SELECT ` + itemColumns + ` FROM items i LEFT JOIN users u ON u.id = i.shared_from_user_id
 		WHERE ` + where + ` ORDER BY ` + order + ` LIMIT ? OFFSET ?`
 	args = append(args, f.PerPage, offset)

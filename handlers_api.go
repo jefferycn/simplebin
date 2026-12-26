@@ -198,6 +198,10 @@ func (a *App) listItemsHandler(w http.ResponseWriter, r *http.Request, u *User) 
 		Page:    page,
 		PerPage: perPage,
 	}
+	if q.Has("offset") {
+		f.Offset, _ = strconv.Atoi(q.Get("offset"))
+		f.UseOffset = true
+	}
 	items, total, err := a.store.ListItems(u.ID, f)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "数据库错误")
